@@ -1,0 +1,91 @@
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: controller
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  replicas: 1
+  roles:
+    - controller
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: ephemeral
+        kraftMetadata: shared
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: broker
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  replicas: 1
+  roles:
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: ephemeral
+        kraftMetadata: shared
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: kafka
+  annotations:
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: 4.0.0
+    metadataVersion: 4.0-IV3
+    #authorization:
+    #  type: keycloak
+    #  clientId: quarkus-kafka-client
+    #  tokenEndpointUri: http://keycloak:8080/realms/kafka/protocol/openid-connect/token
+    #  superUsers:
+    #    - quarkus-kafka-client
+    #    - User:quarkus-kafka-client
+    #    - service-account-quarkus-kafka-client
+    #    - console
+    logging:
+      type: inline
+      loggers:
+        logger.io_strimzi.name: "io.strimzi"
+        logger.io_strimzi.level: "TRACE"
+        logger.kafka.name: "kafka"
+        logger.kafka.level: "INFO"
+        logger.org_apache_kafka.name: "org.apache.kafka"
+        logger.org_apache_kafka.level: "INFO"
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+      - name: oauth
+        port: 9094
+        type: internal
+        tls: false
+        authentication:
+          type: oauth
+          validIssuerUri: http://keycloak:8080/realms/kafka
+          introspectionEndpointUri: http://keycloak:8080/realms/kafka/protocol/openid-connect/token/introspect
+          userNameClaim: azp
+          clientId: kafka
+          clientSecret:
+            secretName: oauth-kafka-client-secret
+            key: clientSecret
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}

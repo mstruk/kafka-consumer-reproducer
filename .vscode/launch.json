@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Attach localhost (5005)",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5005,
+      "projectName": "kafka-cli-consumer"
+    },
+    {
+      "type": "java",
+      "name": "Attach localhost (5006)",
+      "request": "attach",
+      "hostName": "localhost",
+      "port": 5006,
+      "projectName": "kafka-cli-consumer"
+    }
+  ]
+}

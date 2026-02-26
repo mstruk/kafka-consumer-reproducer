@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cli-consumer
+  labels:
+    app: cli-consumer
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cli-consumer
+  template:
+    metadata:
+      labels:
+        app: cli-consumer
+    spec:
+      containers:
+      - name: cli-consumer
+        image: "${DOCKER_REPO}/cli-consumer"
+        command: ["/bin/sh", "-c", "/deployments/cli-consumer.sh"]
+        env:
+        - name: JAVA_DEBUG
+          value: "$JAVA_DEBUG"
+        - name: JAVA_DEBUG_PORT
+          value: "$JAVA_DEBUG_PORT"
+        - name: KAFKA_BOOTSTRAP
+          value: "$KAFKA_BOOTSTRAP"
+        - name: TOPIC
+          value: "$TOPIC"
+        - name: GROUP_ID
+          value: "$GROUP_ID"
+        - name: CLIENT_ID
+          value: "$CLIENT_ID"
+        - name: CLIENT_SECRET
+          value: "$CLIENT_SECRET"
+        - name: TOKEN_ENDPOINT
+          value: "$TOKEN_ENDPOINT"
+
+
