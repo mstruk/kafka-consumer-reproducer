@@ -1,3 +1,3 @@
 #!/bin/bash
 
-kubectl -n $NAMESPACE exec -ti kafka-broker-0 -- ./bin/kafka-consumer-groups.sh --bootstrap-server kafka-broker-0:9092 --describe --group event-processor-group
+docker exec kafka-broker sh -c "KAFKA_LOG4J_OPTS= KAFKA_OPTS=-XX:UseSVE=0 /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group event-processor-group" | grep -v "^$"

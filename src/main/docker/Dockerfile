@@ -1,4 +1,4 @@
-FROM quay.io/strimzi/kafka:latest-kafka-4.0.0
+FROM apache/kafka:4.2.0
 
 WORKDIR /deployments
 

@@ -1,0 +1,104 @@
+{
+  "realm": "kafka",
+  "enabled": true,
+  "displayName": "Kafka Realm",
+  "accessTokenLifespan": 90,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "clients": [
+    {
+      "clientId": "kafka-client",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "redirectUris": [],
+      "webOrigins": [],
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": false,
+      "surrogateAuthRequired": false,
+      "alwaysDisplayInConsole": false,
+      "secret": "kafka-client-secret",
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "implicitFlowEnabled": false,
+      "frontchannelLogout": false,
+      "attributes": {
+        "realm_client": "false",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "defaultClientScopes": [
+        "web-origins",
+        "service_account",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "organization",
+        "offline_access",
+        "microprofile-jwt"
+      ]
+    },
+    {
+      "clientId": "kafka",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "kafka-secret",
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": false,
+      "publicClient": false,
+      "fullScopeAllowed": true
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-kafka-client",
+      "email": "service-account-kafka-client@placeholder.org",
+      "enabled": true,
+      "serviceAccountClientId": "kafka-client",
+      "realmRoles": [
+        "default-roles-kafka"
+      ],
+      "clientRoles": {
+        "kafka-client": [
+          "kafka-access",
+          "uma_protection"
+        ]
+      }
+    }
+  ],
+  "roles": {
+    "client": {
+
+      "kafka-client": [
+        {
+          "name": "kafka-access",
+          "description": "Kafka access role",
+          "clientRole": true
+        },
+        {
+          "name": "uma_protection",
+          "clientRole": true
+        }
+      ]
+
+    }
+  }
+}

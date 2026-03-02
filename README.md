@@ -1,105 +1,106 @@
 # High %CPU on idle Kafka Consumer - Reproducer
 
-This reproducer was tested on macOS with Podman Desktop running Kind, set up to use a docker registry running as a docker container.
+This reproducer demonstrates a situation of a persistent 100% CPU usage on an idle Kafka Consumer after re-authentication failures when using SASL_OAUTHBEARER authentication mechanism.
+
+It uses Docker Compose to run Keycloak (OAuth server), a Kafka broker, and two consumer instances.
+
+The condition can be easily replicated when the number of consumers in a group exceeds the number of partitions in the consumed topic, resulting in idle consumers.
+
+The condition can also happen on non-idle (assigned) Kafka Consumer but can be reproduced less often. Also the condition on a non-idle consumer tends to self-correct.
+
+This reproducer has been developed and tested on macOS using Podman Desktop.
+
+
+## Prerequisites
+
+- Docker (or Podman) and Docker Compose
+- Java 11+
+- Maven
 
 
 ## Prepare the environment
 
-Make sure the necessary environment variables are set, customize these for your local environment:
-
-    source bin/setup-env.sh
-
-If you want to start the Kafka client locally and have it connect to the Kafka broker running in Kubernetes, you need to add to your `/etc/hosts` the following entries:
-
-    127.0.0.1    keycloak
-    127.0.0.1    kafka-kafka-bootstrap
-    127.0.0.1    kafka-broker-0.kafka-kafka-brokers.${NAMESPACE}.svc
-
-Where you have to replace ${NAMESPACE} with the actual value configured in `bin/setup-env.sh`
-You can use `./bin/add-hosts.sh` to add these entries to your `/etc/hosts` file.
-
-You do not need this if you deploy the client to Kubernetes using `bin/deploy-cli-consumer.sh`.
+The environment variables in `bin/setup-env.sh` and `.env` are already specified such that the reproducer should work out-of-the-box.
 
 
 ## Prepare CPU monitoring
 
-This reproducer deploys the kafka client to Kubernetes. One way to catch the 100% CPU usage is to open a shell into the system where Kubernetes is deployed and run `top`.
+One way to catch the 100% CPU usage is to run `docker stats` to monitor container resource usage:
 
-For example, if running Kind you can issue the following command:
+    docker stats
 
-    docker exec -it kind-control-plane top
+Look for the `kafka-consumer` container(s) consuming very high %CPU.
 
-Look for the java process with USER ID `200` that's consuming very high %CPU.
+Alternatively, you can run `top` on the host or in a VM where the Docker daemon is running.
 
-Its PID can be used to identify the pod in Kind:
+For example when using Docker Machine:
 
-    bin/get-pod-by-pid.sh $PID
+    docker machine ssh
+    top
+
+The processes of most interest in this case are the `java` processes of USER 200 (those are the 'kafka-consumer' processes).
+
+You can translate the process PID into the container name by running:
+
+    bin/get-container-for-pid.sh
 
 
-## Deploy Keycloak (OAuth authorization server) to Kubernetes
+## Deploy Keycloak (OAuth authorization server)
 
     bin/deploy-keycloak.sh
 
+This starts PostgreSQL and Keycloak. Keycloak is available at:
+- HTTP:  http://localhost:8080
+- HTTPS: https://localhost:8443
+- Admin credentials: `admin` / `admin`
 
-## Deploy Strimzi CRDs and Operators to Kubernetes
+Follow the Keycloak log output:
 
-    bin/deploy-strimzi.sh
+    bin/tail-container.sh keycloak
 
 
-## Deploy a single-broker Kafka via Strimzi Kafka CR
+## Deploy a single-broker Kafka
 
     bin/deploy-kafka.sh
 
+This downloads the Strimzi OAuth libraries (if not already present), starts the Kafka broker, and creates the required topics.
+
 Follow the log output:
 
-    bin/tail-kafka.sh
+    bin/tail-container.sh kafka
 
 
-## Deploy two pods of the Kafka Consumer
+## Deploy two instances of the Kafka Consumer
 
-Build the sources, create docker images and push the images to the registry:
+Build the sources and create the Docker image:
 
-    bin/rebuild-cli-consumer.sh
+    bin/rebuild-consumer.sh
 
-Deploy two consumer pods which will result in one pod being assigned partitions to consume from the group and the other being idle:
+Deploy two consumer instances which will result in one being assigned partitions to consume from the group and the other being idle:
 
-    bin/deploy-cli-consumer.sh
+    bin/deploy-consumer.sh
 
-List the pods:
+List the running services:
 
-    bin/list-pods.sh
+    bin/list-containers.sh
 
-Tail each of the `cli-consumer` pods by using the pod names:
+To tail individual consumers:
 
-    bin/tail-pod.sh $POD_NAME
+    docker logs -f kafka-consumer-1
+    docker logs -f kafka-consumer-2
 
+On macOS you can use a scripts that opens Terminal tabs for all the consumers:
 
-## Identify the idle client consumer instance
+    bin/log-clients-setup.sh
 
-Run the command:
+You can tail the merged logs of both the consumer service instances:
 
-    bin/get-idle-consumer.sh
-
-Or, manually identify it by the following steps.
-
-List the pods, note the IP addresses for `cli-consumer-` pods:
-
-    bin/list-pods.sh
-
-Get consumer group information, note the IP address of the assigned consumer:
-
-    bin/get-group-info.sh
-
-The other consumer is idle.
-
-Follow the log of the idle consumer by running:
-
-    bin/tail-pod.sh POD_NAME
+    docker-compose logs -f consumer
 
 
 ## Reproduce the 100% CPU usage issue
 
-In the log output of the `cli-consumer` pods you should see the following message for the client assigned partitions to consume:
+In the log output of the consumer containers you should see the following message for the client assigned partitions to consume:
 
     2026-02-25 18:18:02:280 +0000 [main] INFO ConsumerRebalanceListenerInvoker - [Consumer clientId=consumer-event-processor-group-1, groupId=event-processor-group] Adding newly assigned partitions: [my-source-events-0]
 
@@ -114,10 +115,12 @@ In the Kafka consumer logs there is a log entry like the following:
 
 Note the time, it should be a few minutes into the future. 
 
-At this point delete the Keycloak pod:
+Without further wait, and before that time is reached stop the Keycloak container:
 
     bin/delete-keycloak.sh
 
+
+Since both consumers were started at the same time they will have a re-login time difference of a few seconds at most.
 
 Observe the Kafka consumer logs as the time is reached to re-login.
 Due to authorization server now not being available the attempt for re-login will fail and the logic will keep retrying.
@@ -140,41 +143,70 @@ That is followed after a few seconds by one or more re-authentication attempts w
 
 It can take up to several minutes for things to stabilize and both clients achieve successful re-authentication.
 
-But at that point the idle Kafka consumer gets caught in the 100% CPU loop.
+At that point the idle Kafka consumer (sometimes the non-idle one or both) gets caught in the 100% CPU loop.
 
 If on a first try the 100% CPU state isn't reproduced, try again:
 
-    bin/delete-cli-consumer.sh
-    bin/list-pods.sh
+    bin/delete-consumers.sh
+    bin/list-containers.sh
 
-    # wait for Terminating pods to be deleted
+    # wait for consumers to be removed
 
-    bin/deploy-cli-consumer.sh
-    bin/list-pods.sh
+    bin/deploy-consumers.sh
+    
+    # Observe 'docker stats' or:
+    #   bin/list-containers.sh
 
     bin/delete-keycloak.sh
 
-    bin/tail-pod.sh $CONSUMER_POD
+    docker logs -f <CONSUMER_CONTAINER>
 
     # wait for re-login failures on both client instances
     
     bin/deploy-keycloak.sh
 
-    # wait to see high CPU in `top` for `java` process from user 200
+    # wait to see high CPU in `docker stats` for the consumer container
+
+
+## Identify the idle client consumer instance
+
+Run the command:
+
+    bin/get-idle-consumer.sh
+
+Or, manually identify it by the following steps.
+
+List the running services:
+
+    bin/list-container-ips.sh
+
+Get consumer group information, note the HOST of the assigned consumer:
+
+    bin/get-group-info.sh
+
+The other consumer instance is idle.
+
+Follow the log of the idle consumer by running:
+
+    docker logs -f <container_name>
 
 
 ## Remote debugging the looping consumer
 
-You can get the pod name from the PID of the 100% CPU process:
+The consumer containers have remote debugging enabled on port 5005.
 
-    POD_NAME=$(bin/get-pod-for-pid.sh $PID)
+To connect a debugger to a specific consumer container run the following:
 
-You can then open the tunnel to the 5005 port of the pod:
+    bin/open-debug-port.sh CONTAINER_NAME LOCAL_PORT
 
-    bin/open-debug-port.sh $POD_NAME 5005 5005
+For example:
 
-You can then connect with the debugger to `localhost:5005`.
+    bin/open-debug-port.sh kafka-consumer-1 5006
 
-If you want a different local port, e.g. 5006, you can use:
+This will create a 'debug' container called `kafka-consumer-1-debug` with port 5006 exposed on host's localhost, and a tunnel established to the target container's (`kafka-consumer-1`) port 5005.
 
-    bin/open-debug-port.sh $POD_NAME 5006 5005
+You can then connect with the debugger to `localhost:5006`.
+
+
+## Initial findings
+

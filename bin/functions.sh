@@ -1,20 +1,22 @@
 #!/bin/bash
 
+#
+# This script only works on macOS
+#
+
 open_tab() {
-  COMMAND=$1
+  local COMMAND=$1
   osascript <<EOF
     tell application "Terminal"
       activate
       tell application "System Events" to keystroke "t" using {command down}
-      repeat while delay
-        delay 0.1
-      end repeat
-      do script "$COMMAND" in front window
+      delay 0.5
+      do script "$COMMAND" in tab (count tabs of window 1) of window 1
     end tell
 EOF
 }
 
-open_tab2() {
+open_window() {
   local CMD=$1
   osascript <<EOF
     tell application "Terminal"

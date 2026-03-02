@@ -1,35 +1,27 @@
 #!/bin/bash
 
-if [ "$3" == "" ]; then
-  echo "Usage: $0 <POD_NAME> <LOCAL_PORT> <POD_PORT>"
+if [ "$2" == "" ]; then
+  echo "Usage: $0 <CONTAINER_NAME> <LOCAL_PORT>"
+  echo
+  echo "Example:"
+  echo "  $0 kafka-consumer-1 5005"
+  echo
+  echo "This will forward localhost:5005 to the container's port 5005"
   exit 1
 fi
 
-POD_NAME=$1
+CONTAINER_NAME=$1
 LOCAL_PORT=$2
-POD_PORT=$3
+CONTAINER_PORT=5005
+
+
+TARGET_IP=$(bin/list-container-ips.sh | grep $CONTAINER_NAME | awk '{print $3}')
+
+docker run --rm -d \
+  --name "${CONTAINER_NAME}-debug" \
+  -p $LOCAL_PORT:$LOCAL_PORT \
+  alpine sh -c "apk add --no-cache socat && socat TCP-LISTEN:$LOCAL_PORT,fork,reuseaddr TCP:$TARGET_IP:$CONTAINER_PORT"
 
 echo
-echo "* Expose debug port    ($LOCAL_PORT -> $POD_NAME:$POD_PORT)"
-PID=$(ps aux | grep port-forward | grep $LOCAL_PORT:$POD_PORT | awk '{print $2}')
-if [ "$PID" != "" ]; then
-  kill $PID
-fi
-
-kubectl -n $NAMESPACE port-forward pod/$POD_NAME $LOCAL_PORT:$POD_PORT 2>&1 > /tmp/kube_port_forward_${LOCAL_PORT}.log &
-
-PID=$(ps aux | grep port-forward | grep $LOCAL_PORT:$POD_PORT | awk '{print $2}')
-
-if [ "$PID" == "" ]; then
-  echo "ERROR: Failed to start port-forward"
-  exit 1
-fi
-
+echo Direct your debugger to localhost:$LOCAL_PORT
 echo
-echo "Remove the port-forward using:"
-echo "  kill $PID"
-echo
-echo "See the log using:"
-echo "  tail -f /tmp/kube_port_forward_${LOCAL_PORT}.log"
-
-tail -f /tmp/kube_port_forward_${LOCAL_PORT}.log

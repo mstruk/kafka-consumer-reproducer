@@ -1,5 +1,9 @@
 #!/bin/bash
 
+#
+# This script only expects one assigned (non-idle) consumer
+#
+
 NON_IDLE_IP=$(bin/get-group-info.sh | grep '/'| sed -n -E 's#.*/([^ ]+).*#\1#p')
 
 if [ "$NON_IDLE_IP" == "" ]; then
@@ -7,5 +11,9 @@ if [ "$NON_IDLE_IP" == "" ]; then
     exit 1
 fi
 
-IDLE_CONSUMERS=$(bin/list-pods.sh | grep "cli-consumer-" | grep -v "$NON_IDLE_IP" | awk '{print $1}')
-echo "$IDLE_CONSUMERS"
+for CONSUMER in $(docker-compose ps --format "{{.Name}}" consumer 2>/dev/null); do
+    IP=$(docker inspect "$CONSUMER" | grep IPAddress | grep -v Gateway | awk '{print $2}' | tr -d '",' | grep -v "^$")
+    if [ "$IP" != "$NON_IDLE_IP" ]; then
+        echo "$CONSUMER"
+    fi
+done
