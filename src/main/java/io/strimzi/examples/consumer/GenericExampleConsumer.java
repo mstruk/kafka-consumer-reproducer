@@ -97,8 +97,6 @@ public class GenericExampleConsumer {
         try {
             while (true) {
                 try {
-                    // AuthenticationException or AuthorizationException during consuming messages
-                    // will result in consumer set to null
                     while (consumer == null) {
                         try {
                             consumer = new KafkaConsumer<>(props);    
@@ -126,6 +124,7 @@ public class GenericExampleConsumer {
                     
                     // Uncommenting the below code will cause the consumer to be recreated 
                     // thereby automatically fixing internal inconsistent timers state
+                    // It would probably be a good idea to also add some back-off
 
                     //try {
                     //    consumer.close();

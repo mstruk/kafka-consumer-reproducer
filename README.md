@@ -1,12 +1,12 @@
-# High %CPU on idle Kafka Consumer - Reproducer
+# High %CPU on Kafka Consumer - Reproducer
 
-This reproducer demonstrates a situation of a persistent 100% CPU usage on an idle Kafka Consumer after re-authentication failures when using SASL_OAUTHBEARER authentication mechanism.
+This reproducer demonstrates a situation of a persistent 100% CPU usage on a Kafka Consumer (especially idle one) after re-authentication failures when using SASL_OAUTHBEARER authentication mechanism.
 
 It uses Docker Compose to run Keycloak (OAuth server), a Kafka broker, and two consumer instances.
 
 The condition can be easily replicated when the number of consumers in a group exceeds the number of partitions in the consumed topic, resulting in idle consumers.
 
-The condition can also happen on non-idle (assigned) Kafka Consumer but can be reproduced less often. Also the condition on a non-idle consumer tends to self-correct.
+The condition can also happen on non-idle (assigned) Kafka consumer but can be reproduced less often. Also the condition on a non-idle consumer tends to self-correct.
 
 This reproducer has been developed and tested on macOS using Podman Desktop.
 
@@ -209,4 +209,18 @@ You can then connect with the debugger to `localhost:5006`.
 
 
 ## Initial findings
+
+After a good amount of remote debugging my findings are as follows.
+
+The underlying cause of the issue seems to be an inconsistent internal state of the Heartbeat Timer which becomes permanently expired, causing zero sleep time for the polling thread which as a result consumes all the CPU alloted to the thread (busy-wait loop).
+
+The situation occurs if client re-authentication fails (as a result of a temporary OAuth authorization server failure), and when after repeated attempts it succeeds as the authorization server becomes available again.
+
+There is a workaround for the issue, but the client application has to be very carefully implemented to work around it.
+
+In this reproducer if lines 129-134 in [GenericExampleConsumer.java](src/main/java/io/strimzi/examples/consumer/GenericExampleConsumer.java#L129-L134) are uncommented, and the consumer is rebuilt and redeployed, the issue will go away due to the creation of a new KafkaConsumer instance (with consistent state of the Heartbeat Timer) every time the authentication or authorization issue occurs.
+
+Some messaging frameworks like SmallRye and Quarkus that abstract away the KafkaConsumer use, make it possible for client applications to handle the exceptions, but the developers needs to specifically know how to do that. Also, to implementa re-initialization of the KafkaConsumer through such frameworks is more complicated and easy to get wrong and requires getting access to otherwise abstracted away Kafka Clients details.
+
+The best way to address this issue would be for Heartbeat Timer to not get into an inconsistent state in the first place, or detect and recover the inconsistency if getting into one.
 
