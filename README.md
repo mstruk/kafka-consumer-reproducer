@@ -22,6 +22,9 @@ This reproducer has been developed and tested on macOS using Podman Desktop.
 
 The environment variables in `bin/setup-env.sh` and `.env` are already specified such that the reproducer should work out-of-the-box.
 
+The commands use `docker` and `docker-compose`.
+If you use Podman or Podman Desktop, you should can use `podman` instead of `docker` or create a symbolic link called `docker` within your PATH that points to your `podman` executable.
+
 
 ## Prepare CPU monitoring
 
@@ -33,7 +36,7 @@ Look for the `kafka-consumer` container(s) consuming very high %CPU.
 
 Alternatively, you can run `top` on the host or in a VM where the Docker daemon is running.
 
-For example when using Docker Machine:
+For example when using Docker Desktop or Podman Desktop:
 
     docker machine ssh
     top
@@ -49,15 +52,6 @@ You can translate the process PID into the container name by running:
 
     bin/deploy-keycloak.sh
 
-This starts PostgreSQL and Keycloak. Keycloak is available at:
-- HTTP:  http://localhost:8080
-- HTTPS: https://localhost:8443
-- Admin credentials: `admin` / `admin`
-
-Follow the Keycloak log output:
-
-    bin/tail-container.sh keycloak
-
 
 ## Deploy a single-broker Kafka
 
@@ -67,7 +61,7 @@ This downloads the Strimzi OAuth libraries (if not already present), starts the 
 
 Follow the log output:
 
-    bin/tail-container.sh kafka
+    bin/tail-container.sh kafka-broker
 
 
 ## Deploy two instances of the Kafka Consumer
@@ -78,7 +72,7 @@ Build the sources and create the Docker image:
 
 Deploy two consumer instances which will result in one being assigned partitions to consume from the group and the other being idle:
 
-    bin/deploy-consumer.sh
+    bin/deploy-consumers.sh
 
 List the running services:
 
@@ -88,10 +82,6 @@ To tail individual consumers:
 
     docker logs -f kafka-consumer-1
     docker logs -f kafka-consumer-2
-
-On macOS you can use a scripts that opens Terminal tabs for all the consumers:
-
-    bin/log-clients-setup.sh
 
 You can tail the merged logs of both the consumer service instances:
 
@@ -113,7 +103,7 @@ In the Kafka consumer logs there is a log entry like the following:
 
     2026-02-25 18:17:56:070 +0000 [kafka-expiring-relogin-thread-service-account-kafka-client] INFO ExpiringCredentialRefreshingLogin - [Principal=:service-account-kafka-client]: Expiring credential re-login sleeping until: Wed Feb 25 18:19:07 GMT 2026
 
-Note the time, it should be a few minutes into the future. 
+Note the time, it should be up to a minute or two in the future. 
 
 Without further wait, and before that time is reached stop the Keycloak container:
 
@@ -148,24 +138,20 @@ At that point the idle Kafka consumer (sometimes the non-idle one or both) gets 
 If on a first try the 100% CPU state isn't reproduced, try again:
 
     bin/delete-consumers.sh
-    bin/list-containers.sh
-
-    # wait for consumers to be removed
 
     bin/deploy-consumers.sh
     
-    # Observe 'docker stats' or:
-    #   bin/list-containers.sh
-
     bin/delete-keycloak.sh
 
-    docker logs -f <CONSUMER_CONTAINER>
+    # observe consumer logs
+    docker logs -f kafka-consumer-1
+    docker logs -f kafka-consumer-2
 
-    # wait for re-login failures on both client instances
+    # wait for re-login failures on both consumer instances
     
     bin/deploy-keycloak.sh
 
-    # wait to see high CPU in `docker stats` for the consumer container
+    # wait to see high CPU in `top` / `docker stats` for the consumer container
 
 
 ## Identify the idle client consumer instance
@@ -223,4 +209,41 @@ In this reproducer if lines 129-134 in [GenericExampleConsumer.java](src/main/ja
 Some messaging frameworks like SmallRye and Quarkus that abstract away the KafkaConsumer use, make it possible for client applications to handle the exceptions, but the developers needs to specifically know how to do that. Also, to implementa re-initialization of the KafkaConsumer through such frameworks is more complicated and easy to get wrong and requires getting access to otherwise abstracted away Kafka Clients details.
 
 The best way to address this issue would be for Heartbeat Timer to not get into an inconsistent state in the first place, or detect and recover the inconsistency if getting into one.
+
+An example stacktrace:
+
+``` bash
+"main" #1 [3] prio=5 os_prio=0 cpu=174838.97ms elapsed=378.30s tid=0x0000ffffaea028d0 nid=3 runnable  [0x0000ffffad52e000]
+   java.lang.Thread.State: RUNNABLE
+	at sun.nio.ch.EPoll.wait(java.base@21.0.10/Native Method)
+	at sun.nio.ch.EPollSelectorImpl.doSelect(java.base@21.0.10/Unknown Source)
+	at sun.nio.ch.SelectorImpl.lockAndDoSelect(java.base@21.0.10/Unknown Source)
+	- locked <0x00000007187a42e0> (a sun.nio.ch.Util$2)
+	- locked <0x00000007187a41c8> (a sun.nio.ch.EPollSelectorImpl)
+	at sun.nio.ch.SelectorImpl.selectNow(java.base@21.0.10/Unknown Source)        <--- Due to timeout==0 selectNow() is called - no sleep
+
+	at org.apache.kafka.common.network.Selector.select(Selector.java:878)
+	at org.apache.kafka.common.network.Selector.poll(Selector.java:470)
+	at org.apache.kafka.clients.NetworkClient.poll(NetworkClient.java:645)        <--- timeout==0
+    (https://github.com/apache/kafka/blob/4.2.0/clients/src/main/java/org/apache/kafka/clients/NetworkClient.java#L645)
+
+	at org.apache.kafka.clients.consumer.internals.ConsumerNetworkClient.poll(ConsumerNetworkClient.java:282)  <--- calculated pollTimeout is always 0, timer.remainingMs() == 0
+    (https://github.com/apache/kafka/blob/4.2.0/clients/src/main/java/org/apache/kafka/clients/consumer/internals/ConsumerNetworkClient.java#L282)
+
+
+	at org.apache.kafka.clients.consumer.internals.ConsumerNetworkClient.poll(ConsumerNetworkClient.java:253)
+	at org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer.pollForFetches(ClassicKafkaConsumer.java:714)
+	at org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer.poll(ClassicKafkaConsumer.java:645)    <--- This is the poll() loop, running and looping for 1 second before returning 
+    (https://github.com/apache/kafka/blob/4.2.0/clients/src/main/java/org/apache/kafka/clients/consumer/internals/ClassicKafkaConsumer.java#L645)
+
+	at org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer.poll(ClassicKafkaConsumer.java:624)
+	at org.apache.kafka.clients.consumer.KafkaConsumer.poll(KafkaConsumer.java:899)    <--- At this point poll(Duration) is invoked with 1 second duration 
+    (https://github.com/apache/kafka/blob/4.2.0/clients/src/main/java/org/apache/kafka/clients/consumer/KafkaConsumer.java#L899)
+
+	at io.strimzi.examples.consumer.GenericExampleConsumer.main(GenericExampleConsumer.java:115)
+```
+
+In the 100% CPU client the timeout variable in ConsumerNetworkClient.poll()#L282 and NetworkClient.poll()#L645 is always 0.
+
+That results in relentless sun.nio.ch.SelectorImpl.selectNow() calls with no timeout, that return immediately rather than wait a few milliseconds. As a result the CPU is never released, and cycles in a tight loop.
 
